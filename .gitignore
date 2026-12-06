@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+data/raw/
+models/*.joblib
+
+# Tooling
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# The crash database is a release asset pinned by data/road_risk.lock.json (src/core/dataset.py)
+data/processed/
