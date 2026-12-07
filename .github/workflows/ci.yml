@@ -12,15 +12,15 @@ permissions:
 # A new push to the same branch cancels the now-outdated run.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request'}}
 
 jobs:
   lint:
     name: Lint & dependency checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1 # v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.0 # v10.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.5"
           enable-cache: true
@@ -43,8 +43,8 @@ jobs:
     name: Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1 # v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.0 # v10.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.5"
           enable-cache: true
@@ -55,7 +55,7 @@ jobs:
       # The crash DB is a release asset pinned by data/road_risk.lock.json (known issue #8).
       # Cached by the lock file's hash: a new data version invalidates the cache by itself.
       - name: Cache the crash database
-        uses: actions/cache@v6.1.0 # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/processed/road_risk.duckdb
           key: crash-db-${{ hashFiles('data/road_risk.lock.json') }}
@@ -69,11 +69,14 @@ jobs:
   deploy:
     name: Deploy to Render
     needs: [lint, test]
-    if: always()
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
+    outputs:
+      started: ${{ steps.trigger.outputs.started }}
     steps:
       - name: Trigger Render deploys
+        id: trigger
         env:
           DASHBOARD_HOOK: ${{ secrets.RENDER_DASHBOARD_DEPLOY_HOOK }}
           API_HOOK: ${{ secrets.RENDER_API_DEPLOY_HOOK }}
@@ -82,22 +85,66 @@ jobs:
           curl -fsS -X POST "$DASHBOARD_HOOK"
           curl -fsS -X POST "$API_HOOK"
 
-  smoke-check:
-    name: Smoke check production
+  verify-a:
+    name: "Verifier A: pol until healthy"
+    needs: deploy
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Poll health until it answers 200
         env:
           API_URL: ${{ vars.API_URL }}
+          STARTED: ${{ needs.deploy.outputs.started }}
         run: |
           for attempt in $(seq 1 40); do
             code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 "$API_URL/health" || true)
             if [ "$code" = "200" ]; then
-              echo "smoke,pass" >> "$GITHUB_STEP_SUMMARY"
+              echo "A,pass,$(( $(date +%s) - STARTED ))" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             sleep 15
           done
-          echo "smoke,fail" >> "$GITHUB_STEP_SUMMARY"
+          echo "A,fail,$(( $(date +%s) - STARTED ))" >> "$GITHUB_STEP_SUMMARY"
           exit 1
+
+  
+  verify-b:
+    name: "Verifier B: fixed wait"
+    needs: deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: wait 90s and check health
+        env:
+          API_URL: ${{ vars.API_URL }}
+          STARTED: ${{ needs.deploy.outputs.started }}
+        run: |
+          sleep 90
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 "$API_URL/health" || true)
+          echo "B,$code,$(( $(date +%s) - STARTED ))" >> "$GITHUB_STEP_SUMMARY"
+          test "$code" = "200"
+
+  
+  verify-c:
+    name: "Verifier C: commit and real lookup"
+    needs: deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: poll until live,then lookup
+        env:
+          API_URL: ${{ vars.API_URL }}
+          STARTED: ${{ needs.deploy.outputs.started }}
+          VERIFY_ATTEMPTS: ${{ vars.VERIFY_ATTEMPTS}}
+        run: |
+          for attempt in $(seq 1 "${VERIFY_ATTEMPTS:-40}"); do
+            live=$(curl -s --max-time 60 "$API_URL/health" |jg -r '.commit // empty' || true)
+            if [ "$live" = "$GITHUB_SHA" ]; then
+              echo "curl -fsS --max-time 60 "$API_URL/api/v1/risk/point?lat=65.01&lon=24.47" |jg -e .normalized_risk_score
+              echo "C,pass,$(( $(date +%s) - STARTED ))" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "C,fail,$(( $(date +%s) - STARTED ))" >> "$GITHUB_STEP_SUMMARY"
+          exit 1          
