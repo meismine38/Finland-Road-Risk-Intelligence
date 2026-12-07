@@ -65,3 +65,23 @@ jobs:
 
       - name: Run tests
         run: uv run --frozen pytest
+
+  smoke-check:
+    name: Smoke check production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Poll health until it answers 200
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          for attempt in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 "$API_URL/health" || true)
+            if [ "$code" = "200" ]; then
+              echo "smoke,pass" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "smoke,fail" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
