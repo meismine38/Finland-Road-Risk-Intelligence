@@ -12,15 +12,15 @@ permissions:
 # A new push to the same branch cancels the now-outdated run.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request'}}
 
 jobs:
   lint:
     name: Lint & dependency checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1 # v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.0 # v10.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.5"
           enable-cache: true
@@ -43,8 +43,8 @@ jobs:
     name: Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1 # v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.0 # v10.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.5"
           enable-cache: true
@@ -55,7 +55,7 @@ jobs:
       # The crash DB is a release asset pinned by data/road_risk.lock.json (known issue #8).
       # Cached by the lock file's hash: a new data version invalidates the cache by itself.
       - name: Cache the crash database
-        uses: actions/cache@v6.1.0 # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: data/processed/road_risk.duckdb
           key: crash-db-${{ hashFiles('data/road_risk.lock.json') }}
@@ -69,11 +69,14 @@ jobs:
   deploy:
     name: Deploy to Render
     needs: [lint, test]
-    if: always()
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
+    outputs:
+      started: ${{ steps.trigger.outputs.started }}
     steps:
       - name: Trigger Render deploys
+        id: trigger
         env:
           DASHBOARD_HOOK: ${{ secrets.RENDER_DASHBOARD_DEPLOY_HOOK }}
           API_HOOK: ${{ secrets.RENDER_API_DEPLOY_HOOK }}
