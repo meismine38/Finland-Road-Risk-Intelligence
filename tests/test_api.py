@@ -13,7 +13,7 @@ client = TestClient(api.app)
 def test_health_reports_ok_when_database_and_spatial_extension_work():
     response = client.get("/health")
     assert response.status_code == 200
-    body= response.json()
+    body = response.json()
     assert body["status"] == "ok"
     assert body["accidents"] == 180_734
     assert "commit" in body
