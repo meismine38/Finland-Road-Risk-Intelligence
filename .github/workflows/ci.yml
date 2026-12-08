@@ -115,8 +115,8 @@ jobs:
           API_URL: ${{ vars.API_URL }}
           VERIFY_ATTEMPTS: ${{ vars.VERIFY_ATTEMPTS }}
         run: |
-          for attempt in $(seq 1 "${VERIFY-ATTEMPTS:-40}"); do
-            live=$(curl -s --max-time 60 "$API_URL/health" || true)
+          for attempt in $(seq 1 "${VERIFY_ATTEMPTS:-40}"); do
+            live=$(curl -s --max-time 60 "$API_URL/health" | jq -r 'commit // empty' || true)
             if [ "$live" = "$GITHUB_SHA" ]; then
               curl -fsS --max-time 60 "$API_URL/api/v1/risk/point?lat=65.0121&lon=25.4651" | jq -e '.total_accidents > 0'
               echo "C,pass,$SECONDS" >> "$GITHUB_STEP_SUMMARY"
