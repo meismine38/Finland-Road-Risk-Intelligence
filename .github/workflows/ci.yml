@@ -86,7 +86,7 @@ jobs:
           curl -fsS -X POST "$API_HOOK"
 
   verify-a:
-    name: "Verifier A : poll until healthy"
+    name: "Verifier A : Poll until healthy"
     needs: deploy
     runs-on: ubuntu-latest
     steps:
