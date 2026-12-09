@@ -87,7 +87,7 @@ jobs:
 
 
   verify-c:
-    name: "Verifier C : exact commit and real lookup"
+    name: "Verifier C : Exact commit and real lookup"
     needs: deploy
     runs-on: ubuntu-latest
     steps:
